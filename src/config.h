@@ -128,6 +128,9 @@ struct config_t {
 	int use_ipv6;
 	int use_conntrack;
 	unsigned int mark;
+	/* Bound outgoing raw socket to this network interface name via SO_BINDTODEVICE.
+	   NULL means unset -> the kernel chooses the interface via routing. */
+	char *interface_name;
 	int daemonize;
 	// Same as daemon() noclose
 	int noclose;
@@ -290,6 +293,7 @@ enum {
 	.threads = THREADS_NUM,					\
 	.queue_start_num = DEFAULT_QUEUE_NUM,                   \
 	.mark = DEFAULT_RAWSOCKET_MARK,                         \
+	.interface_name = NULL,                                 \
 	.use_ipv6 = 1,                                          \
 	.connbytes_limit = 19,                                  \
                                                                 \

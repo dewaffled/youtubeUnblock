@@ -26,6 +26,8 @@
 #include "getopt.h"
 #include "raw_replacements.h"
 
+#include <net/if.h>
+
 struct statistics_data global_stats;
 
 /**
@@ -387,6 +389,7 @@ enum {
 	OPT_NO_GSO,
 	OPT_USE_CONNTRACK,
 	OPT_QUEUE_NUM,
+	OPT_INTERFACE,
 	OPT_UDP_MODE,
 	OPT_UDP_FAKE_SEQ_LEN,
 	OPT_UDP_FAKE_PAYLOAD_LEN,
@@ -454,6 +457,7 @@ static struct option long_opt[] = {
 	{"noclose",		0, 0, OPT_NOCLOSE},
 	{"syslog",		0, 0, OPT_SYSLOG},
 	{"queue-num",		1, 0, OPT_QUEUE_NUM},
+	{"interface",		1, 0, OPT_INTERFACE},
 	{"packet-mark",		1, 0, OPT_PACKET_MARK},
 	{"connbytes-limit",	1, 0, OPT_CONNBYTES_LIMIT},
 	{"fbegin",		0, 0, OPT_START_SECTION},
@@ -479,6 +483,7 @@ void print_usage(const char *argv0) {
 	printf("Usage: %s [ OPTIONS ] \n", argv0);
 	printf("Options:\n");
 	printf("\t--queue-num=<number of netfilter queue>\n");
+	printf("\t--interface=<network interface name>\n");
 	printf("\t--sni-domains=<comma separated domain list>|all\n");
 	printf("\t--exclude-domains=<comma separated domain list>\n");
 	printf("\t--sni-domains-file=<file contains comma or new-line separated list>\n");
@@ -646,6 +651,26 @@ int yparse_args(struct config_t *config, int argc, char *argv[]) {
 			}
 
 			config->queue_start_num = num;
+			break;
+		case OPT_INTERFACE:
+#ifdef KERNEL_SPACE
+			lgerr("--interface is not available in the kernel module");
+			goto invalid_opt;
+#else
+			if (strlen(optarg) >= IFNAMSIZ) {
+				lgerr("Interface name is too long (max %d)", IFNAMSIZ - 1);
+				goto invalid_opt;
+			}
+			if (if_nametoindex(optarg) == 0) {
+				lgerror(-errno, "if_nametoindex(%s)", optarg);
+				goto invalid_opt;
+			}
+			SFREE(config->interface_name);
+			config->interface_name = malloc(strlen(optarg) + 1);
+			if (config->interface_name == NULL)
+				goto error;
+			memcpy(config->interface_name, optarg, strlen(optarg) + 1);
+#endif
 			break;
 		case OPT_PACKET_MARK:
 			num = parse_numeric_option(optarg);
@@ -1317,6 +1342,9 @@ size_t print_config(const struct config_t *config, char *buffer, size_t buffer_s
 #ifndef KERNEL_SPACE
 	print_cnf_buf("--queue-num=%d", config->queue_start_num);
 	print_cnf_buf("--threads=%d", config->threads);
+	if (config->interface_name != NULL) {
+		print_cnf_buf("--interface=%s", config->interface_name);
+	}
 #endif
 	print_cnf_buf("--packet-mark=%d", config->mark);
 
@@ -1441,6 +1469,8 @@ void free_config_section(struct section_config_t *section) {
 }
 
 void free_config(struct config_t *config) {
+	SFREE(config->interface_name);
+
 	for (struct section_config_t *sct = config->last_section; sct != NULL;) {
 		struct section_config_t *psct = sct->prev;
 		free_config_section(sct);

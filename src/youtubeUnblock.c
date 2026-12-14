@@ -44,6 +44,7 @@
 
 #include <linux/if_ether.h>
 #include <linux/netfilter.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <sys/socket.h>
 #include <signal.h>
@@ -97,6 +98,20 @@ static int close_socket(struct mnl_socket **nl) {
 	return 0;
 }
 
+static int bind_socket_to_interface(int fd) {
+	if (cur_config->interface_name == NULL)
+		return 0;
+
+	int ret = setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+		cur_config->interface_name, strlen(cur_config->interface_name) + 1);
+	if (ret < 0) {
+		lgerror(-errno, "setsockopt(SO_BINDTODEVICE) failed");
+		return -1;
+	}
+
+	return 0;
+}
+
 static int open_raw_socket(void) {
 	if (rawsocket != -2) {
 		errno = EALREADY;
@@ -116,6 +131,9 @@ static int open_raw_socket(void) {
 		lgerror(-errno, "setsockopt(SO_MARK, %d) failed", mark);
 		return -1;
 	}
+
+	if (bind_socket_to_interface(rawsocket))
+		return -1;
 
 	int mst = pthread_mutex_init(&rawsocket_lock, NULL);
 	if (mst) {
@@ -168,6 +186,9 @@ static int open_raw6_socket(void) {
 		lgerror(-errno, "setsockopt(SO_MARK, %d) failed", mark);
 		return -1;
 	}
+
+	if (bind_socket_to_interface(raw6socket))
+		return -1;
 
 	int mst = pthread_mutex_init(&raw6socket_lock, NULL);
 	if (mst) {
